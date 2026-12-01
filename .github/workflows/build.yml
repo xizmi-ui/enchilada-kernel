@@ -167,6 +167,25 @@ jobs:
           sed -i '1i #include "compat_49_patch.h"' drivers/kernelsu/hook/arm64/patch_memory.c
           head -8 drivers/kernelsu/hook/arm64/patch_memory.c
 
+      - name: 4.9 file_wrapper 降级
+        run: |
+          cd kernel
+          F=drivers/kernelsu/infra/file_wrapper.c
+          {
+            echo '#include <linux/version.h>'
+            echo '#include <linux/errno.h>'
+            echo '#include "file_wrapper.h"'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)'
+            echo '/* 4.9 的 file_operations 没有 iopoll/remap_file_range/fadvise 等成员，整体降级 */'
+            echo 'int ksu_install_file_wrapper(int fd) { (void)fd; return -EOPNOTSUPP; }'
+            echo 'void ksu_file_wrapper_init(void) { }'
+            echo '#else'
+            cat "$F"
+            echo '#endif'
+          } > /tmp/fw_new.c
+          mv /tmp/fw_new.c "$F"
+          head -10 "$F"
+
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
