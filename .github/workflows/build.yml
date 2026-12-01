@@ -1,0 +1,106 @@
+# 一加 6（enchilada）SukiSU Nova 内核云编译
+# 放到你自己的 GitHub 仓库：.github/workflows/build.yml
+# 触发：Actions -> Build enchilada SukiSU kernel -> Run workflow
+name: Build enchilada SukiSU kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      localversion:
+        description: "内核版本后缀（必须与 ROM 的 uname -r 一致，例如 -g228c16bfcd25）"
+        required: true
+        default: "-g228c16bfcd25"
+      sukisu_tag:
+        description: "SukiSU 版本 tag（与管理器版本对齐）"
+        required: true
+        default: "v3.0.0-r1"
+      enable_kpm:
+        description: "启用 KPM（64 位内核）"
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: 拉取 LineageOS 内核
+        run: |
+          git clone --depth=1 -b lineage-22.2 \
+            https://github.com/LineageOS/android_kernel_oneplus_sdm845 kernel
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential bc bison flex libssl-dev \
+            libelf-dev python3 zip unzip gcc-aarch64-linux-gnu
+
+      - name: 拉取 SukiSU 源码（主源失败自动切 Codeberg）
+        run: |
+          TAG="${{ inputs.sukisu_tag }}"
+          git clone --depth=1 -b "$TAG" https://git.zako.shirkneko.top:20004/shirkneko/SukiSU KernelSU \
+          || git clone --depth=1 -b "$TAG" https://codeberg.org/zako_nya/SukiSU KernelSU
+          echo "SukiSU 版本：$(git -C KernelSU describe --tags --always)"
+
+      - name: 集成到内核树
+        run: |
+          cd kernel
+          ln -s ../KernelSU/kernel drivers/kernelsu
+          grep -q 'kernelsu/' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
+          ls -l drivers/kernelsu | head
+
+      - name: 写入 Kconfig 开关
+        run: |
+          cd kernel
+          CFG=arch/arm64/configs/enchilada_defconfig
+          printf '%s\n' \
+            'CONFIG_KSU=y' \
+            'CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' \
+            'CONFIG_KALLSYMS=y' \
+            'CONFIG_KALLSYMS_ALL=y' >> "$CFG"
+          if [ "${{ inputs.enable_kpm }}" = "true" ]; then
+            echo 'CONFIG_KPM=y' >> "$CFG"
+          fi
+          tail -8 "$CFG"
+
+      - name: 下载 AOSP clang r547379
+        run: |
+          curl -L --retry 3 -o clang.tar.gz \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android16-release/clang-r547379.tar.gz"
+          mkdir -p "$HOME/clang"
+          tar -xzf clang.tar.gz -C "$HOME/clang"
+          "$HOME/clang/bin/clang" --version
+
+      - name: 编译内核
+        run: |
+          cd kernel
+          export PATH="$HOME/clang/bin:$PATH"
+          MAKE_ARGS="O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            LOCALVERSION=${{ inputs.localversion }}"
+          make $MAKE_ARGS enchilada_defconfig
+          grep -E '^CONFIG_(KSU|KPM)=' out/.config || { echo "KSU 配置没生效"; exit 1; }
+          make -j"$(nproc)" $MAKE_ARGS Image.gz
+          ls -l out/arch/arm64/boot/Image.gz
+
+      - name: 打包 AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
+          cd ak3
+          cp ../kernel/out/arch/arm64/boot/Image.gz .
+          sed -i 's|^device.name1=.*|device.name1=enchilada|' anykernel.sh
+          sed -i 's|^kernel.string=.*|kernel.string=SukiSU for LineageOS 22.2 (enchilada)|' anykernel.sh
+          sed -i 's|^do.devicecheck=.*|do.devicecheck=1|' anykernel.sh
+          sed -i 's|^do.modules=.*|do.modules=0|' anykernel.sh
+          zip -r9 ../sdm845-enchilada-LOS22.2-SukiSU.zip . -x '.git/*'
+          cd ..
+          ls -lh sdm845-enchilada-LOS22.2-SukiSU.zip
+          sha256sum sdm845-enchilada-LOS22.2-SukiSU.zip
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: enchilada-kernel
+          path: sdm845-enchilada-LOS22.2-SukiSU.zip
+          retention-days: 30
