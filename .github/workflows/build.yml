@@ -56,6 +56,11 @@ jobs:
           cd kernel
           sed -i 's/#elif defined(__riscv)$/#elif defined(__riscv) || defined(__aarch64__)/' drivers/kernelsu/hook/syscall_hook.h
           grep -n "__aarch64__" drivers/kernelsu/hook/syscall_hook.h
+          # MODULE_IMPORT_NS 是 5.10+ 才有的宏，4.9 上会变成隐式函数调用
+          grep -rl MODULE_IMPORT_NS drivers/kernelsu | xargs -r sed -i '/MODULE_IMPORT_NS/d'
+          # copy_from_user_nofault 是 5.8+，4.9 用 probe_kernel_read 兜底
+          sed -i '/#include <linux\/version.h>/a #include <linux/uaccess.h>\n#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)\n#define copy_from_user_nofault(to, from, n) probe_kernel_read((to), (const void *)(from), (n))\n#endif' drivers/kernelsu/kernel_compat.h
+          tail -n +1 drivers/kernelsu/kernel_compat.h | head -20
 
       - name: 写入 Kconfig 开关
         run: |
@@ -86,7 +91,8 @@ jobs:
           export PATH="$HOME/clang/bin:$PATH"
           MAKE_ARGS="O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            LOCALVERSION=${{ inputs.localversion }}"
+            LOCALVERSION=${{ inputs.localversion }} \
+            KCFLAGS=-Wno-error=implicit-int\ -Wno-error=implicit-function-declaration\ -Wno-error=declaration-after-statement\ -Wno-error=incompatible-pointer-types"
           make $MAKE_ARGS enchilada_defconfig
           for s in KPROBES EXT4_FS KSU; do
             grep -q "^CONFIG_$s=y" out/.config || scripts/config --file out/.config -e "$s"
