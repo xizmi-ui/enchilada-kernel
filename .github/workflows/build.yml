@@ -214,6 +214,14 @@ jobs:
           { cat /tmp/sc_head.c | head -6; [ -s "$F" ] && cat "$F"; echo '#endif'; } > /tmp/sc_new.c
           mv /tmp/sc_new.c "$F"
           head -8 "$F"
+          # 4.9 没有 uapi/linux/mount.h，补一个转发到 uapi/linux/fs.h
+          {
+            echo '#ifndef _UAPI_LINUX_MOUNT_H'
+            echo '#define _UAPI_LINUX_MOUNT_H'
+            echo '#include <uapi/linux/fs.h>'
+            echo '#endif'
+          } > include/uapi/linux/mount.h
+          ls -l include/uapi/linux/mount.h
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
