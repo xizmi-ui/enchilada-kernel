@@ -64,7 +64,27 @@ jobs:
           if [ ! -f include/linux/compiler_types.h ]; then
             printf '#ifndef __LINUX_COMPILER_TYPES_H\n#define __LINUX_COMPILER_TYPES_H\n#include <linux/compiler.h>\n#endif\n' > include/linux/compiler_types.h
           fi
-          ls -l include/linux/compiler_types.h
+          # 其余 5.x 才有的头文件，按 4.9 的等价头做转发
+          shim() { # $1=相对 include/linux 的路径  $2=转发目标
+            local p="include/linux/$1"
+            local g="__KSU_SHIM_$(echo "$1" | tr './' '__')"
+            if [ ! -f "$p" ]; then
+              mkdir -p "$(dirname "$p")"
+              printf '#ifndef %s\n#define %s\n#include <%s>\n#endif\n' "$g" "$g" "$2" > "$p"
+              echo "shim: $p -> $2"
+            fi
+          }
+          shim pgtable.h asm/pgtable.h
+          shim minmax.h linux/kernel.h
+          shim compiler_attributes.h linux/compiler.h
+          shim bits.h linux/bitops.h
+          shim container_of.h linux/kernel.h
+          shim nospec.h linux/compiler.h
+          shim sched/signal.h linux/sched.h
+          shim sched/task.h linux/sched.h
+          shim sched/mm.h linux/sched.h
+          shim sched/task_stack.h linux/sched.h
+          ls -l include/linux/pgtable.h
           tail -n +1 drivers/kernelsu/kernel_compat.h | head -20
 
       - name: 写入 Kconfig 开关
