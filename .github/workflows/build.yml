@@ -60,6 +60,8 @@ jobs:
           grep -rl MODULE_IMPORT_NS drivers/kernelsu | xargs -r sed -i '/MODULE_IMPORT_NS/d'
           # copy_from_user_nofault 是 5.8+，4.9 用 probe_kernel_read 兜底
           sed -i '/#include <linux\/version.h>/a #include <linux/uaccess.h>\n#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)\n#define copy_from_user_nofault(to, from, n) probe_kernel_read((to), (const void *)(from), (n))\n#endif' drivers/kernelsu/kernel_compat.h
+          # strncpy_from_user_nofault 也是 5.8+，用 strnlen_user + copy_from_user 实现
+          sed -i '$i #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)\nstatic inline long ksu_strncpy_from_user_nofault(char *dst, const void __user *src, long count)\n{\n    long n;\n    if (count <= 0) return 0;\n    n = strnlen_user(src, count);\n    if (n == 0) return -EFAULT;\n    if (n > count) n = count;\n    if (copy_from_user(dst, src, n)) return -EFAULT;\n    return n;\n}\n#define strncpy_from_user_nofault ksu_strncpy_from_user_nofault\n#endif' drivers/kernelsu/kernel_compat.h
           # 4.9 没有 compiler_types.h（5.1+），补一个转发头
           if [ ! -f include/linux/compiler_types.h ]; then
             printf '#ifndef __LINUX_COMPILER_TYPES_H\n#define __LINUX_COMPILER_TYPES_H\n#include <linux/compiler.h>\n#endif\n' > include/linux/compiler_types.h
