@@ -45,10 +45,11 @@ jobs:
       - name: 集成到内核树
         run: |
           cd kernel
-          ln -s ../KernelSU/kernel drivers/kernelsu
+          ln -s "$GITHUB_WORKSPACE/KernelSU/kernel" drivers/kernelsu
           grep -q 'kernelsu/' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           ls -l drivers/kernelsu | head
+          test -f drivers/kernelsu/Kconfig || { echo "Kconfig 链接无效"; exit 1; }
 
       - name: 写入 Kconfig 开关
         run: |
