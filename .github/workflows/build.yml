@@ -152,8 +152,19 @@ jobs:
 
       - name: 下载 AOSP clang r547379
         run: |
-          curl -L --retry 3 -o clang.tar.gz \
-            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android16-release/clang-r547379.tar.gz"
+          URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android16-release/clang-r547379.tar.gz"
+          for i in 1 2 3 4; do
+            echo "下载尝试 $i"
+            rm -f clang.tar.gz
+            curl -L --retry 3 --retry-all-errors --retry-delay 5 -o clang.tar.gz "$URL"
+            if tar -tzf clang.tar.gz >/dev/null 2>&1; then
+              echo "压缩包完整"
+              break
+            fi
+            echo "压缩包损坏，重试"
+            sleep 5
+          done
+          tar -tzf clang.tar.gz >/dev/null 2>&1 || { echo "clang 包始终下载不完整"; exit 1; }
           mkdir -p "$HOME/clang"
           tar -xzf clang.tar.gz -C "$HOME/clang"
           "$HOME/clang/bin/clang" --version
