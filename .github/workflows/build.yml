@@ -87,26 +87,26 @@ jobs:
           shim sched/mm.h linux/sched.h
           shim sched/task_stack.h linux/sched.h
           # sucompat.c 没包含 kernel_compat.h，单独做一个只含 inline 的兼容头
-          cat > drivers/kernelsu/compat_49.h <<'EOF'
-#ifndef __KSU_COMPAT_49_H
-#define __KSU_COMPAT_49_H
-#include <linux/version.h>
-#include <linux/uaccess.h>
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)
-static inline long ksu_strncpy_from_user_nofault(char *dst, const void __user *src, long count)
-{
-    long n;
-    if (count <= 0) return 0;
-    n = strnlen_user(src, count);
-    if (n == 0) return -EFAULT;
-    if (n > count) n = count;
-    if (copy_from_user(dst, src, n)) return -EFAULT;
-    return n;
-}
-#define strncpy_from_user_nofault ksu_strncpy_from_user_nofault
-#endif
-#endif
-EOF
+          {
+            echo '#ifndef __KSU_COMPAT_49_H'
+            echo '#define __KSU_COMPAT_49_H'
+            echo '#include <linux/version.h>'
+            echo '#include <linux/uaccess.h>'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)'
+            echo 'static inline long ksu_strncpy_from_user_nofault(char *dst, const void __user *src, long count)'
+            echo '{'
+            echo '    long n;'
+            echo '    if (count <= 0) return 0;'
+            echo '    n = strnlen_user(src, count);'
+            echo '    if (n == 0) return -EFAULT;'
+            echo '    if (n > count) n = count;'
+            echo '    if (copy_from_user(dst, src, n)) return -EFAULT;'
+            echo '    return n;'
+            echo '}'
+            echo '#define strncpy_from_user_nofault ksu_strncpy_from_user_nofault'
+            echo '#endif'
+            echo '#endif'
+          } > drivers/kernelsu/compat_49.h
           sed -i 's|#include <linux/uaccess.h>|#include <linux/uaccess.h>\n#include "../compat_49.h"|' drivers/kernelsu/feature/sucompat.c
           grep -n "compat_49" drivers/kernelsu/feature/sucompat.c
           ls -l include/linux/pgtable.h
