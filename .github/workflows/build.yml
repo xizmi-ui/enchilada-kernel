@@ -311,6 +311,13 @@ jobs:
           done
           grep -rl "compat_49.h" drivers/kernelsu --include="*.c" | head
 
+      - name: 4.9 selinux inode 适配
+        run: |
+          cd kernel
+          # 4.9 的 inode->i_security 直接就是 inode_security_struct 指针
+          sed -i 's/return selinux_inode(inode);/return (struct inode_security_struct *)inode->i_security;/' drivers/kernelsu/selinux/inode.c
+          grep -n "i_security" drivers/kernelsu/selinux/inode.c | head
+
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
