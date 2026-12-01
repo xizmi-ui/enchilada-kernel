@@ -140,6 +140,10 @@ jobs:
             echo '}'
             echo '#define strscpy_pad ksu_strscpy_pad'
             echo '#endif'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)'
+            echo '#define copy_from_user_nofault(to, from, n) probe_kernel_read((to), (const void *)(from), (n))'
+            echo '#define copy_to_user_nofault(to, from, n) probe_kernel_write((to), (const void *)(from), (n))'
+            echo '#endif'
             echo '#endif'
           } > drivers/kernelsu/compat_49.h
           sed -i 's|#include <linux/uaccess.h>|#include <linux/uaccess.h>\n#include "../compat_49.h"|' drivers/kernelsu/feature/sucompat.c
@@ -297,6 +301,15 @@ jobs:
           } > /tmp/cs_new.c
           mv /tmp/cs_new.c "$F"
           head -8 "$F"
+
+      - name: 4.9 统一 compat include
+        run: |
+          cd kernel
+          grep -q "ccflags-y += -I$(srctree)/drivers/kernelsu" drivers/kernelsu/Kbuild ||             echo "ccflags-y += -I$(srctree)/drivers/kernelsu" >> drivers/kernelsu/Kbuild
+          grep -rl "nofault\|kvmalloc" drivers/kernelsu --include="*.c" | while read f; do
+            grep -q "compat_49.h" "$f" || sed -i '1i #include "compat_49.h"' "$f"
+          done
+          grep -rl "compat_49.h" drivers/kernelsu --include="*.c" | head
 
       - name: 写入 Kconfig 开关
         run: |
