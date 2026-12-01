@@ -139,6 +139,34 @@ jobs:
           mv /tmp/lsm_hook_new.c "$F"
           head -15 "$F"
 
+      - name: 4.9 patch_memory 兼容
+        run: |
+          cd kernel
+          {
+            echo '#ifndef __KSU_COMPAT_PATCH49_H'
+            echo '#define __KSU_COMPAT_PATCH49_H'
+            echo '#include <linux/version.h>'
+            echo '#include <asm/memory.h>'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 11, 0)'
+            echo '#define p4d_t pgd_t'
+            echo '#define p4d_offset(pgd, addr) (pgd)'
+            echo '#define p4d_none(p4d) pgd_none(p4d)'
+            echo '#define p4d_bad(p4d) pgd_bad(p4d)'
+            echo '#endif'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)'
+            echo '#define copy_to_kernel_nofault(dst, src, size) probe_kernel_write((dst), (const void *)(src), (size))'
+            echo '#endif'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 5, 0)'
+            echo '#define __pte_to_phys(pte) (pte_val(pte) & PHYS_MASK)'
+            echo '#endif'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)'
+            echo '#define __flush_icache_range flush_icache_range'
+            echo '#endif'
+            echo '#endif'
+          } > drivers/kernelsu/hook/arm64/compat_49_patch.h
+          sed -i '1i #include "compat_49_patch.h"' drivers/kernelsu/hook/arm64/patch_memory.c
+          head -8 drivers/kernelsu/hook/arm64/patch_memory.c
+
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
