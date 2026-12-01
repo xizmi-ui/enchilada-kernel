@@ -186,6 +186,31 @@ jobs:
           mv /tmp/fw_new.c "$F"
           head -10 "$F"
 
+      - name: 4.9 infra 兼容
+        run: |
+          cd kernel
+          # event_queue 用 __poll_t（4.16+）和 EPOLL* 常量
+          sed -i '2i #include <linux/version.h>
+#include <uapi/linux/eventpoll.h>
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)
+typedef unsigned int __poll_t;
+#endif' drivers/kernelsu/infra/event_queue.h
+          head -8 drivers/kernelsu/infra/event_queue.h
+          # seccomp_cache 依赖 refcount_t（4.13+）和 SECCOMP_ARCH_NATIVE_NR，4.9 上整体降级
+          F=drivers/kernelsu/infra/seccomp_cache.c
+          {
+            echo '#include <linux/version.h>'
+            echo '#include "seccomp_cache.h"'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)'
+            echo 'void ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr) { (void)filter; (void)nr; }'
+            echo 'void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr) { (void)filter; (void)nr; }'
+            echo '#else'
+            cat "$F"
+            echo '#endif'
+          } > /tmp/sc_new.c
+          mv /tmp/sc_new.c "$F"
+          head -8 "$F"
+
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
