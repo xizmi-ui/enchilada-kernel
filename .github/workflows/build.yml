@@ -230,6 +230,23 @@ jobs:
           } > include/uapi/linux/mount.h
           ls -l include/uapi/linux/mount.h
           ls -l include/uapi/linux/mount.h
+      - name: 4.9 pkg_observer 降级
+        run: |
+          cd kernel
+          F=drivers/kernelsu/manager/pkg_observer.c
+          {
+            echo '#include <linux/version.h>'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0)'
+            echo '/* 4.9 的 fsnotify 没有 handle_inode_event，包监控整体降级 */'
+            echo 'int ksu_observer_init(void) { return 0; }'
+            echo 'void ksu_observer_exit(void) { }'
+            echo '#else'
+            cat "$F"
+            echo '#endif'
+          } > /tmp/pk_new.c
+          mv /tmp/pk_new.c "$F"
+          head -9 "$F"
+
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
