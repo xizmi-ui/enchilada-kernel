@@ -108,6 +108,12 @@ jobs:
             echo '#define untagged_addr(addr) (addr)'
             echo '#endif'
             echo '#endif'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)'
+            echo '#define kvmalloc_array(n, size, flags) kmalloc_array((n), (size), (flags))'
+            echo '#define kvcalloc(n, size, flags) kcalloc((n), (size), (flags))'
+            echo '#define kvmalloc(size, flags) kmalloc((size), (flags))'
+            echo '#define kvfree(ptr) kfree(ptr)'
+            echo '#endif'
             echo '#endif'
           } > drivers/kernelsu/compat_49.h
           sed -i 's|#include <linux/uaccess.h>|#include <linux/uaccess.h>\n#include "../compat_49.h"|' drivers/kernelsu/feature/sucompat.c
@@ -220,14 +226,9 @@ jobs:
             echo '#ifndef _UAPI_LINUX_MOUNT_H'
             echo '#define _UAPI_LINUX_MOUNT_H'
             echo '#include <uapi/linux/fs.h>'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)'
-            echo '#define kvmalloc_array(n, size, flags) kmalloc_array((n), (size), (flags))'
-            echo '#define kvcalloc(n, size, flags) kcalloc((n), (size), (flags))'
-            echo '#define kvmalloc(size, flags) kmalloc((size), (flags))'
-            echo '#define kvfree(ptr) kfree(ptr)'
-            echo '#endif'
             echo '#endif'
           } > include/uapi/linux/mount.h
+          ls -l include/uapi/linux/mount.h
           ls -l include/uapi/linux/mount.h
       - name: 写入 Kconfig 开关
         run: |
