@@ -51,6 +51,12 @@ jobs:
           ls -l drivers/kernelsu | head
           test -f drivers/kernelsu/Kconfig || { echo "Kconfig 链接无效"; exit 1; }
 
+      - name: 4.9 arm64 兼容补丁
+        run: |
+          cd kernel
+          sed -i 's/#elif defined(__riscv)$/#elif defined(__riscv) || defined(__aarch64__)/' drivers/kernelsu/hook/syscall_hook.h
+          grep -n "__aarch64__" drivers/kernelsu/hook/syscall_hook.h
+
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
