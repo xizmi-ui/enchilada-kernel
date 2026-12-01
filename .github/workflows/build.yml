@@ -86,6 +86,7 @@ jobs:
           shim sched/task.h linux/sched.h
           shim sched/mm.h linux/sched.h
           shim sched/task_stack.h linux/sched.h
+          shim sched/user.h linux/sched.h
           # sucompat.c 没包含 kernel_compat.h，单独做一个只含 inline 的兼容头
           {
             echo '#ifndef __KSU_COMPAT_49_H'
@@ -114,11 +115,31 @@ jobs:
             echo '#define kvmalloc(size, flags) kmalloc((size), (flags))'
             echo '#define kvfree(ptr) kfree(ptr)'
             echo '#endif'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)'
+            echo '#define kernel_write(f, b, n, pos) __kernel_write((f), (b), (n), (pos))'
+            echo '#endif'
+            echo '#ifndef TWA_RESUME'
+            echo '#define TWA_RESUME 1'
+            echo '#endif'
+            echo '#ifndef fallthrough'
+            echo '#define fallthrough do { } while (0)'
+            echo '#endif'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)'
+            echo 'static inline ssize_t ksu_strscpy_pad(char *dst, const char *src, size_t count)'
+            echo '{'
+            echo '    ssize_t n = strscpy(dst, src, count);'
+            echo '    if (n >= 0 && (size_t)n < count)'
+            echo '        memset(dst + n, 0, count - (size_t)n);'
+            echo '    return n;'
+            echo '}'
+            echo '#define strscpy_pad ksu_strscpy_pad'
+            echo '#endif'
             echo '#endif'
           } > drivers/kernelsu/compat_49.h
           sed -i 's|#include <linux/uaccess.h>|#include <linux/uaccess.h>\n#include "../compat_49.h"|' drivers/kernelsu/feature/sucompat.c
           sed -i '1i #include "../compat_49.h"' drivers/kernelsu/hook/syscall_event_bridge.c
           sed -i '1i #include "../compat_49.h"' drivers/kernelsu/infra/symbol_resolver.c
+          sed -i '1i #include "../compat_49.h"' drivers/kernelsu/policy/allowlist.c
           grep -n "compat_49" drivers/kernelsu/feature/sucompat.c
           ls -l include/linux/pgtable.h
           tail -n +1 drivers/kernelsu/kernel_compat.h | head -20
