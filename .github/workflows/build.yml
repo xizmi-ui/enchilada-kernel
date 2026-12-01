@@ -112,6 +112,29 @@ jobs:
           ls -l include/linux/pgtable.h
           tail -n +1 drivers/kernelsu/kernel_compat.h | head -20
 
+      - name: 4.9 LSM hook 降级
+        run: |
+          cd kernel
+          F=drivers/kernelsu/hook/lsm_hook.c
+          {
+            echo '#include <linux/version.h>'
+            echo '#include <linux/errno.h>'
+            echo '#include "lsm_hook.h"'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)'
+            echo '/* 4.9 的 security_hook_list 是 list_head 布局，这里整体降级为 no-op */'
+            echo 'int ksu_lsm_hook(struct ksu_lsm_hook *hook) { (void)hook; return -ENOSYS; }'
+            echo 'void ksu_lsm_unhook(struct ksu_lsm_hook *hook) { (void)hook; }'
+            echo 'int ksu_register_lsm_hook(struct ksu_lsm_hook *hook) { (void)hook; return -ENOSYS; }'
+            echo 'void ksu_unregister_lsm_hook(struct ksu_lsm_hook *hook) { (void)hook; }'
+            echo 'void ksu_lsm_hook_init(void) { }'
+            echo 'void ksu_lsm_hook_exit(void) { }'
+            echo '#else'
+            cat "$F"
+            echo '#endif'
+          } > /tmp/lsm_hook_new.c
+          mv /tmp/lsm_hook_new.c "$F"
+          head -15 "$F"
+
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
