@@ -56,8 +56,9 @@ jobs:
           cd kernel
           CFG=arch/arm64/configs/enchilada_defconfig
           printf '%s\n' \
+            'CONFIG_KPROBES=y' \
+            'CONFIG_EXT4_FS=y' \
             'CONFIG_KSU=y' \
-            'CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' \
             'CONFIG_KALLSYMS=y' \
             'CONFIG_KALLSYMS_ALL=y' >> "$CFG"
           if [ "${{ inputs.enable_kpm }}" = "true" ]; then
@@ -81,7 +82,11 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             LOCALVERSION=${{ inputs.localversion }}"
           make $MAKE_ARGS enchilada_defconfig
-          grep -E '^CONFIG_(KSU|KPM)=' out/.config || { echo "KSU 配置没生效"; exit 1; }
+          for s in KPROBES EXT4_FS KSU; do
+            grep -q "^CONFIG_$s=y" out/.config || scripts/config --file out/.config -e "$s"
+          done
+          make $MAKE_ARGS olddefconfig
+          grep -E '^CONFIG_(KSU|KPM|KPROBES|EXT4_FS)=' out/.config || { echo "KSU 配置没生效"; exit 1; }
           make -j"$(nproc)" $MAKE_ARGS Image.gz
           ls -l out/arch/arm64/boot/Image.gz
 
