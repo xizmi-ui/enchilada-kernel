@@ -104,10 +104,14 @@ jobs:
             echo '    return n;'
             echo '}'
             echo '#define strncpy_from_user_nofault ksu_strncpy_from_user_nofault'
+            echo '#ifndef untagged_addr'
+            echo '#define untagged_addr(addr) (addr)'
+            echo '#endif'
             echo '#endif'
             echo '#endif'
           } > drivers/kernelsu/compat_49.h
           sed -i 's|#include <linux/uaccess.h>|#include <linux/uaccess.h>\n#include "../compat_49.h"|' drivers/kernelsu/feature/sucompat.c
+          sed -i '1i #include "../compat_49.h"' drivers/kernelsu/hook/syscall_event_bridge.c
           grep -n "compat_49" drivers/kernelsu/feature/sucompat.c
           ls -l include/linux/pgtable.h
           tail -n +1 drivers/kernelsu/kernel_compat.h | head -20
