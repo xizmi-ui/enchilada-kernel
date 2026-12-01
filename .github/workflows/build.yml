@@ -275,6 +275,29 @@ jobs:
           mv /tmp/pk_new.c "$F"
           head -9 "$F"
 
+      - name: 4.9 剩余适配（seccomp 字段 / cpu_spoof）
+        run: |
+          cd kernel
+          # filter_count 是 5.9+ 才有的字段
+          sed -i '/atomic_set(&current->seccomp.filter_count, 0);/i #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)' drivers/kernelsu/policy/app_profile.c
+          sed -i '/atomic_set(&current->seccomp.filter_count, 0);/a #endif' drivers/kernelsu/policy/app_profile.c
+          grep -n -B1 -A1 "filter_count" drivers/kernelsu/policy/app_profile.c | head
+          # cpu_spoof 依赖 vdso/datapage.h（4.18+），4.9 下降级
+          F=drivers/kernelsu/extension/cpu_spoof.c
+          {
+            echo '#include <linux/version.h>'
+            echo '#include <linux/errno.h>'
+            echo '#include <linux/types.h>'
+            echo '#include "cpu_spoof.h"'
+            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)'
+            echo 'int ksu_extension_cpu_spoof_io(u32 id, void __user *raw) { (void)id; (void)raw; return -EOPNOTSUPP; }'
+            echo '#else'
+            cat "$F"
+            echo '#endif'
+          } > /tmp/cs_new.c
+          mv /tmp/cs_new.c "$F"
+          head -8 "$F"
+
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
