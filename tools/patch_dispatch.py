@@ -98,3 +98,37 @@ else:
     print("[SKIP] fs/Makefile already has compat api")
 
 print("dispatch compat done")
+
+# ---------- 把 KSU_SUSFS 从 choice 里移出来，允许和 MANUAL_HOOK 共存 ----------
+kc = os.path.join(ROOT, "../KernelSU/kernel/Kconfig")
+kc = os.path.normpath(kc)
+with open(kc, encoding="utf-8") as f:
+    kt = f.read()
+
+if "config KSU_SUSFS" in kt:
+    i = kt.index("config KSU_SUSFS")
+    j = kt.index("endchoice", i)
+    block = kt[i:j]
+    # 去掉 choice 内的块
+    kt = kt[:i] + kt[j:]
+    # 规整依赖
+    lines = []
+    for line in block.splitlines():
+        st = line.strip()
+        if st.startswith("depends on THREAD_INFO_IN_TASK"):
+            line = "	depends on KSU && 64BIT"
+        elif st.startswith("bool "):
+            line = line.replace('"SUSFS Inline Hook"', '"SUSFS support (manual hook compatible)"')
+        lines.append(line)
+    block = "\n".join(lines).rstrip() + "\n\n"
+    # 插到 endchoice 之后
+    k = kt.index("endchoice") + len("endchoice")
+    kt = kt[:k] + "\n\n" + block + kt[k:]
+    with open(kc, "w", encoding="utf-8") as f:
+        f.write(kt)
+    print("[OK] KSU_SUSFS moved out of hooking-method choice")
+else:
+    print("[SKIP] KSU_SUSFS already outside choice")
+
+print("kconfig patched")
+
