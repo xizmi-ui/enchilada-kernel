@@ -36,25 +36,23 @@ jobs:
           ls -l drivers/kernelsu
           grep -n "kernelsu" drivers/Makefile drivers/Kconfig
 
-      - name: 集成 SUSFS（kernel-4.9 补丁）
+      - name: 集成 SUSFS（Coconutat 4.9 移植版 v2.4.0）
         run: |
           cd kernel
-          BASE="https://gitlab.com/simonpunk/susfs4ksu/-/raw/kernel-4.9/kernel_patches"
-          curl -fsSL "$BASE/fs/susfs.c" -o fs/susfs.c
-          curl -fsSL "$BASE/fs/sus_su.c" -o fs/sus_su.c
-          curl -fsSL "$BASE/include/linux/susfs.h" -o include/linux/susfs.h
-          curl -fsSL "$BASE/include/linux/susfs_def.h" -o include/linux/susfs_def.h
-          curl -fsSL "$BASE/include/linux/sus_su.h" -o include/linux/sus_su.h
-          curl -fsSL "$BASE/50_add_susfs_in_kernel-4.9.patch" -o /tmp/susfs.patch
-          echo "=== 应用补丁 ==="
-          patch -p1 --forward --fuzz=5 --no-backup-if-mismatch < /tmp/susfs.patch || true
+          API=https://api.github.com/repos/Coconutat/android_kernel_xiaomi_sdm845_lineageos_Exp/commits
+          apply() {
+            echo "=== 应用 $1 ==="
+            curl -fsSL -H 'Accept: application/vnd.github.patch' "$API/$1" -o /tmp/susfs_$1.patch
+            patch -p1 --forward --fuzz=8 --no-backup-if-mismatch < /tmp/susfs_$1.patch || true
+          }
+          apply d85c532eb6
+          apply 8c0314d1c1
+          apply 93a9011a6a
           echo "=== 失败块 ==="
-          find . -name "*.rej" -not -path "./out/*" | tee /tmp/rejects.txt
+          find . -name '*.rej' -not -path './out/*' | tee /tmp/rejects.txt
           echo "reject_count=$(wc -l < /tmp/rejects.txt)"
-          for f in $(cat /tmp/rejects.txt); do echo "--- $f ---"; head -40 "$f"; done
-          # 放宽 BakaSU 对 THREAD_INFO_IN_TASK 的硬依赖（4.9 上 SUSFS 字段在 task_struct 里）
-          sed -i 's/depends on THREAD_INFO_IN_TASK && 64BIT/depends on 64BIT/' drivers/kernelsu/Kconfig
-          grep -n -A3 "config KSU_SUSFS" drivers/kernelsu/Kconfig | head
+          for f in $(cat /tmp/rejects.txt); do echo "--- $f ---"; head -30 "$f"; done
+          ls -l fs/susfs.c include/linux/susfs.h 2>&1
 
       - name: 打手动 hook 补丁
         run: |
