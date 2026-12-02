@@ -36,26 +36,29 @@ jobs:
           ls -l drivers/kernelsu
           grep -n "kernelsu" drivers/Makefile drivers/Kconfig
 
-      - name: 集成 SUSFS（Coconutat 4.9 移植版 v2.4.0，整文件替换）
+      - name: 集成 SUSFS（susfs4ksu kernel-4.9）
         run: |
           cd kernel
-          REF=lineage-22.2-BakaSU
-          API=https://api.github.com/repos/Coconutat/android_kernel_xiaomi_sdm845_lineageos_Exp/contents
-          FILES="drivers/input/input.c drivers/tty/pty.c fs/Makefile fs/compat.c fs/devpts/inode.c fs/exec.c fs/namei.c fs/namespace.c fs/notify/fdinfo.c fs/open.c fs/proc/base.c fs/proc/cmdline.c fs/proc/fd.c fs/proc/task_mmu.c fs/proc_namespace.c fs/read_write.c fs/readdir.c fs/stat.c fs/statfs.c fs/super.c fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h kernel/kallsyms.c kernel/reboot.c kernel/sys.c mm/memory.c security/selinux/avc.c security/selinux/ss/services.c"
-          fail=0
-          for f in $FILES; do
-            if curl -fsSL -H 'Accept: application/vnd.github.raw' "$API/$f?ref=$REF" -o "$f"; then
-              echo "[OK] $f"
-            else
-              echo "[FAIL] $f"; fail=$((fail+1))
-            fi
-          done
-          echo "fetch_fail=$fail"
-          ls -l fs/susfs.c include/linux/susfs.h
-          grep -c 'ksu_handle_vfs_fstat' fs/stat.c || true
-          grep -c 'ksu_handle_sys_read' fs/read_write.c || true
-          grep -c 'ksu_handle_setresuid' kernel/sys.c || true
-          grep -c 'ksu_handle_input_handle_event' drivers/input/input.c || true
+          BASE="https://gitlab.com/simonpunk/susfs4ksu/-/raw/kernel-4.9/kernel_patches"
+          curl -fsSL "$BASE/fs/susfs.c" -o fs/susfs.c
+          curl -fsSL "$BASE/fs/sus_su.c" -o fs/sus_su.c
+          curl -fsSL "$BASE/include/linux/susfs.h" -o include/linux/susfs.h
+          curl -fsSL "$BASE/include/linux/susfs_def.h" -o include/linux/susfs_def.h
+          curl -fsSL "$BASE/include/linux/sus_su.h" -o include/linux/sus_su.h
+          curl -fsSL "$BASE/50_add_susfs_in_kernel-4.9.patch" -o /tmp/susfs.patch
+          patch -p1 --forward --fuzz=5 --no-backup-if-mismatch < /tmp/susfs.patch || true
+          echo "=== 失败块 ==="
+          find . -name '*.rej' -not -path './out/*' | tee /tmp/rejects.txt
+          echo "reject_count=$(wc -l < /tmp/rejects.txt)"
+
+      - name: 打手动 hook 补丁
+        run: |
+          python3 tools/patch_bakasu_hooks.py kernel
+
+      - name: 适配 SUSFS supercall 调度层
+        run: |
+          python3 tools/patch_dispatch.py kernel
+
 
       - name: ksud 路径改为 shell 可写
         run: |
