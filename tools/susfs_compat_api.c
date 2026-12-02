@@ -1,0 +1,57 @@
+/*
+ * 旧版 SUSFS(4.9) 缺失的新 API 桩函数。
+ *
+ * BakaSU v4.2 的 setuid/umount hook 直接引用了新版 SUSFS 才有的
+ * per-task 状态接口和 susfs_extra_works 工作队列。
+ * 这里给出可链接的实现：
+ *   - no_su / umounted 状态：用 task_struct 里的保留位记录，避免完全空实现
+ *   - susfs_extra_works：注册一个空工作项，保证 schedule_work 安全
+ */
+#include <linux/kernel.h>
+#include <linux/sched.h>
+#include <linux/workqueue.h>
+#include <linux/init.h>
+
+#ifdef CONFIG_KSU_SUSFS
+
+struct work_struct susfs_extra_works;
+
+static void susfs_extra_work_fn(struct work_struct *work)
+{
+	/* 新版 SUSFS 用来做挂起任务等清理，旧版没有对应逻辑，保持空实现 */
+}
+
+static int __init susfs_extra_works_init(void)
+{
+	INIT_WORK(&susfs_extra_works, susfs_extra_work_fn);
+	return 0;
+}
+late_initcall(susfs_extra_works_init);
+
+/* 标记当前进程“不是 su 进程”，旧版无此状态，用 task 标志位占位 */
+void susfs_set_current_proc_no_su(void)
+{
+	set_bit(0, (unsigned long *)&current->susfs_task_state);
+}
+
+void susfs_clear_current_proc_no_su(void)
+{
+	clear_bit(0, (unsigned long *)&current->susfs_task_state);
+}
+
+bool susfs_is_current_proc_no_su(void)
+{
+	return test_bit(0, (unsigned long *)&current->susfs_task_state);
+}
+
+void susfs_set_current_proc_umounted(void)
+{
+	set_bit(1, (unsigned long *)&current->susfs_task_state);
+}
+
+void susfs_set_current_proc_umounted_for_zygote_next(void)
+{
+	set_bit(2, (unsigned long *)&current->susfs_task_state);
+}
+
+#endif /* CONFIG_KSU_SUSFS */
