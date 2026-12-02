@@ -40,6 +40,12 @@ jobs:
         run: |
           python3 tools/patch_bakasu_hooks.py kernel
 
+      - name: ksud 路径改为 shell 可写
+        run: |
+          cd kernel
+          sed -i 's|#define KSUD_PATH "/data/adb/ksud"|#define KSUD_PATH "/data/local/tmp/ksud"|'             drivers/kernelsu/runtime/ksud.h
+          grep -n KSUD_PATH drivers/kernelsu/runtime/ksud.h
+
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
