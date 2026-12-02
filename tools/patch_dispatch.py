@@ -84,4 +84,17 @@ if "SUSFS_MAGIC" not in h:
 else:
     print("[SKIP] SUSFS_MAGIC already present")
 
+
+# 把兼容桩加进 fs/Makefile
+mk = os.path.join(ROOT, "fs/Makefile")
+with open(mk, encoding="utf-8") as f:
+    m = f.read()
+if "susfs_compat_api.o" not in m:
+    m += "\nobj-$(CONFIG_KSU_SUSFS) += susfs_compat_api.o\n"
+    with open(mk, "w", encoding="utf-8") as f:
+        f.write(m)
+    print("[OK] susfs_compat_api.o added to fs/Makefile")
+else:
+    print("[SKIP] fs/Makefile already has compat api")
+
 print("dispatch compat done")
