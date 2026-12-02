@@ -36,27 +36,26 @@ jobs:
           ls -l drivers/kernelsu
           grep -n "kernelsu" drivers/Makefile drivers/Kconfig
 
-      - name: 集成 SUSFS（Coconutat 4.9 移植版 v2.4.0）
+      - name: 集成 SUSFS（Coconutat 4.9 移植版 v2.4.0，整文件替换）
         run: |
           cd kernel
-          API=https://api.github.com/repos/Coconutat/android_kernel_xiaomi_sdm845_lineageos_Exp/commits
-          apply() {
-            echo "=== 应用 $1 ==="
-            curl -fsSL -H 'Accept: application/vnd.github.patch' "$API/$1" -o /tmp/susfs_$1.patch
-            patch -p1 --forward --fuzz=8 --no-backup-if-mismatch < /tmp/susfs_$1.patch || true
-          }
-          apply d85c532eb6
-          apply 8c0314d1c1
-          apply 93a9011a6a
-          echo "=== 失败块 ==="
-          find . -name '*.rej' -not -path './out/*' | tee /tmp/rejects.txt
-          echo "reject_count=$(wc -l < /tmp/rejects.txt)"
-          for f in $(cat /tmp/rejects.txt); do echo "--- $f ---"; head -30 "$f"; done
-          ls -l fs/susfs.c include/linux/susfs.h 2>&1
-
-      - name: 打手动 hook 补丁
-        run: |
-          python3 tools/patch_bakasu_hooks.py kernel
+          REF=lineage-22.2-BakaSU
+          API=https://api.github.com/repos/Coconutat/android_kernel_xiaomi_sdm845_lineageos_Exp/contents
+          FILES="drivers/input/input.c drivers/tty/pty.c fs/Makefile fs/compat.c fs/devpts/inode.c fs/exec.c fs/namei.c fs/namespace.c fs/notify/fdinfo.c fs/open.c fs/proc/base.c fs/proc/cmdline.c fs/proc/fd.c fs/proc/task_mmu.c fs/proc_namespace.c fs/read_write.c fs/readdir.c fs/stat.c fs/statfs.c fs/super.c fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h kernel/kallsyms.c kernel/reboot.c kernel/sys.c mm/memory.c security/selinux/avc.c security/selinux/ss/services.c"
+          fail=0
+          for f in $FILES; do
+            if curl -fsSL -H 'Accept: application/vnd.github.raw' "$API/$f?ref=$REF" -o "$f"; then
+              echo "[OK] $f"
+            else
+              echo "[FAIL] $f"; fail=$((fail+1))
+            fi
+          done
+          echo "fetch_fail=$fail"
+          ls -l fs/susfs.c include/linux/susfs.h
+          grep -c 'ksu_handle_vfs_fstat' fs/stat.c || true
+          grep -c 'ksu_handle_sys_read' fs/read_write.c || true
+          grep -c 'ksu_handle_setresuid' kernel/sys.c || true
+          grep -c 'ksu_handle_input_handle_event' drivers/input/input.c || true
 
       - name: ksud 路径改为 shell 可写
         run: |
