@@ -87,6 +87,9 @@ jobs:
           setcfg CONFIG_KSU_SUSFS_SUS_MAP=y
           setcfg "CONFIG_LOCALVERSION=\"${{ inputs.localversion }}\""
           setcfg "# CONFIG_LOCALVERSION_AUTO is not set"
+          setcfg "# CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK is not set"
+          setcfg "# CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set"
+          setcfg "# CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK is not set"
           tail -8 "$CFG"
 
       - name: 下载 AOSP clang r547379
