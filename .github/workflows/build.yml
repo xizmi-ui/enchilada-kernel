@@ -78,6 +78,8 @@ jobs:
           export PATH="$HOME/clang/bin:$PATH"
           MAKE_ARGS="O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- "
+          : > .scmversion
+          echo "scmversion: [$(cat .scmversion)]"
           make $MAKE_ARGS enchilada_defconfig
           for s in KSU KSU_MANUAL_HOOK KALLSYMS_ALL; do
             grep -q "^CONFIG_$s=y" out/.config || scripts/config --file out/.config -e "$s"
