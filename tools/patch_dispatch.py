@@ -72,4 +72,16 @@ for old, new in REPLACEMENTS:
 with open(path, "w", encoding="utf-8") as f:
     f.write(src)
 
+# 旧版 susfs.h 没有 SUSFS_MAGIC，补上（BakaSU 用 0xFAFAFAFA 路由 SUSFS 命令）
+hdr = os.path.join(ROOT, "include/linux/susfs.h")
+with open(hdr, encoding="utf-8") as f:
+    h = f.read()
+if "SUSFS_MAGIC" not in h:
+    h += "\n#ifndef SUSFS_MAGIC\n#define SUSFS_MAGIC 0xFAFAFAFA\n#endif\n"
+    with open(hdr, "w", encoding="utf-8") as f:
+        f.write(h)
+    print("[OK] SUSFS_MAGIC added to susfs.h")
+else:
+    print("[SKIP] SUSFS_MAGIC already present")
+
 print("dispatch compat done")
