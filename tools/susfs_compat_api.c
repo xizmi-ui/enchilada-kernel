@@ -54,4 +54,20 @@ void susfs_set_current_proc_umounted_for_zygote_next(void)
 	set_bit(2, (unsigned long *)&current->susfs_task_state);
 }
 
+bool susfs_is_current_proc_umounted(void)
+{
+	return test_bit(1, (unsigned long *)&current->susfs_task_state);
+}
+
+/* 新版才有的辅助接口：旧版没有对应数据，做空实现 */
+void susfs_parse_priority_app_strings(void) {}
+void susfs_parse_sus_path_app_strings(void) {}
+void susfs_start_sdcard_monitor_fn(void) {}
+
+int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type,
+				      u32 orig_avd_allowed)
+{
+	return 0;
+}
+
 #endif /* CONFIG_KSU_SUSFS */
