@@ -1,29 +1,21 @@
-# 一加 6（enchilada）SukiSU Nova 内核云编译
-# 放到你自己的 GitHub 仓库：.github/workflows/build.yml
-# 触发：Actions -> Build enchilada SukiSU kernel -> Run workflow
-name: Build enchilada SukiSU kernel
+name: Build enchilada BakaSU kernel
 
 on:
   workflow_dispatch:
     inputs:
       localversion:
-        description: "内核版本后缀（必须与 ROM 的 uname -r 一致，例如 -g228c16bfcd25）"
+        description: "内核版本后缀（与 ROM 的 uname -r 一致）"
         required: true
         default: "-g228c16bfcd25"
-      sukisu_tag:
-        description: "SukiSU 版本 tag（与管理器版本对齐）"
-        required: true
-        default: "v3.0.0-r1"
-      enable_kpm:
-        description: "启用 KPM（64 位内核）"
-        type: boolean
-        default: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
+      - name: 取出本仓库（拿到 tools/patch_bakasu_hooks.py）
+        uses: actions/checkout@v4
+
       - name: 拉取 LineageOS 内核
         run: |
           git clone --depth=1 -b lineage-22.2 \
@@ -35,303 +27,29 @@ jobs:
           sudo apt-get install -y -qq build-essential bc bison flex libssl-dev \
             libelf-dev python3 zip unzip gcc-aarch64-linux-gnu
 
-      - name: 拉取 SukiSU 源码（主源失败自动切 Codeberg）
+      - name: 集成 BakaSU
         run: |
-          TAG="${{ inputs.sukisu_tag }}"
-          git clone --depth=1 -b "$TAG" https://git.zako.shirkneko.top:20004/shirkneko/SukiSU KernelSU \
-          || git clone --depth=1 -b "$TAG" https://codeberg.org/zako_nya/SukiSU KernelSU
-          echo "SukiSU 版本：$(git -C KernelSU describe --tags --always)"
+          cd kernel
+          curl -fsSL https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh -o /tmp/bakasu.sh
+          sh /tmp/bakasu.sh
+          echo "--- 验证集成 ---"
+          ls -l drivers/kernelsu
+          grep -n "kernelsu" drivers/Makefile drivers/Kconfig
 
-      - name: 集成到内核树
+      - name: 打手动 hook 补丁
         run: |
-          cd kernel
-          ln -s "$GITHUB_WORKSPACE/KernelSU/kernel" drivers/kernelsu
-          grep -q 'kernelsu/' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
-          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
-          ls -l drivers/kernelsu | head
-          test -f drivers/kernelsu/Kconfig || { echo "Kconfig 链接无效"; exit 1; }
-
-      - name: 4.9 arm64 兼容补丁
-        run: |
-          cd kernel
-          sed -i 's/#elif defined(__riscv)$/#elif defined(__riscv) || defined(__aarch64__)/' drivers/kernelsu/hook/syscall_hook.h
-          grep -n "__aarch64__" drivers/kernelsu/hook/syscall_hook.h
-          # MODULE_IMPORT_NS 是 5.10+ 才有的宏，4.9 上会变成隐式函数调用
-          grep -rl MODULE_IMPORT_NS drivers/kernelsu | xargs -r sed -i '/MODULE_IMPORT_NS/d'
-          # copy_from_user_nofault 是 5.8+，4.9 用 probe_kernel_read 兜底
-          sed -i '/#include <linux\/version.h>/a #include <linux/uaccess.h>\n#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)\n#define copy_from_user_nofault(to, from, n) probe_kernel_read((to), (const void *)(from), (n))\n#endif' drivers/kernelsu/kernel_compat.h
-          # strncpy_from_user_nofault 也是 5.8+，用 strnlen_user + copy_from_user 实现
-          sed -i '$i #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)\nstatic inline long ksu_strncpy_from_user_nofault(char *dst, const void __user *src, long count)\n{\n    long n;\n    if (count <= 0) return 0;\n    n = strnlen_user(src, count);\n    if (n == 0) return -EFAULT;\n    if (n > count) n = count;\n    if (copy_from_user(dst, src, n)) return -EFAULT;\n    return n;\n}\n#define strncpy_from_user_nofault ksu_strncpy_from_user_nofault\n#endif' drivers/kernelsu/kernel_compat.h
-          # 4.9 没有 compiler_types.h（5.1+），补一个转发头
-          if [ ! -f include/linux/compiler_types.h ]; then
-            printf '#ifndef __LINUX_COMPILER_TYPES_H\n#define __LINUX_COMPILER_TYPES_H\n#include <linux/compiler.h>\n#endif\n' > include/linux/compiler_types.h
-          fi
-          # 其余 5.x 才有的头文件，按 4.9 的等价头做转发
-          shim() { # $1=相对 include/linux 的路径  $2=转发目标
-            local p="include/linux/$1"
-            local g="__KSU_SHIM_$(echo "$1" | tr './' '__')"
-            if [ ! -f "$p" ]; then
-              mkdir -p "$(dirname "$p")"
-              printf '#ifndef %s\n#define %s\n#include <%s>\n#endif\n' "$g" "$g" "$2" > "$p"
-              echo "shim: $p -> $2"
-            fi
-          }
-          shim pgtable.h asm/pgtable.h
-          shim minmax.h linux/kernel.h
-          shim compiler_attributes.h linux/compiler.h
-          shim bits.h linux/bitops.h
-          shim container_of.h linux/kernel.h
-          shim nospec.h linux/compiler.h
-          shim sched/signal.h linux/sched.h
-          shim sched/task.h linux/sched.h
-          shim sched/mm.h linux/sched.h
-          shim sched/task_stack.h linux/sched.h
-          shim sched/user.h linux/sched.h
-          # sucompat.c 没包含 kernel_compat.h，单独做一个只含 inline 的兼容头
-          {
-            echo '#ifndef __KSU_COMPAT_49_H'
-            echo '#define __KSU_COMPAT_49_H'
-            echo '#include <linux/version.h>'
-            echo '#include <linux/uaccess.h>'
-            echo '#include <linux/fs.h>'
-            echo '#include <linux/string.h>'
-            echo '#include <linux/sched.h>'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)'
-            echo 'static inline long ksu_strncpy_from_user_nofault(char *dst, const void __user *src, long count)'
-            echo '{'
-            echo '    long n;'
-            echo '    if (count <= 0) return 0;'
-            echo '    n = strnlen_user(src, count);'
-            echo '    if (n == 0) return -EFAULT;'
-            echo '    if (n > count) n = count;'
-            echo '    if (copy_from_user(dst, src, n)) return -EFAULT;'
-            echo '    return n;'
-            echo '}'
-            echo '#define strncpy_from_user_nofault ksu_strncpy_from_user_nofault'
-            echo '#ifndef untagged_addr'
-            echo '#define untagged_addr(addr) (addr)'
-            echo '#endif'
-            echo '#endif'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)'
-            echo '#define kvmalloc_array(n, size, flags) kmalloc_array((n), (size), (flags))'
-            echo '#define kvcalloc(n, size, flags) kcalloc((n), (size), (flags))'
-            echo '#define kvmalloc(size, flags) kmalloc((size), (flags))'
-            echo '#define kvfree(ptr) kfree(ptr)'
-            echo '#endif'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)'
-            echo 'static inline ssize_t ksu_kernel_write(struct file *f, const void *b, size_t n, loff_t *pos)'
-            echo '{'
-            echo '    return __kernel_write(f, b, n, pos);'
-            echo '}'
-            echo '#endif'
-            echo '#ifndef TWA_RESUME'
-            echo '#define TWA_RESUME 1'
-            echo '#endif'
-            echo '#ifndef fallthrough'
-            echo '#define fallthrough do { } while (0)'
-            echo '#endif'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)'
-            echo 'static inline ssize_t ksu_strscpy_pad(char *dst, const char *src, size_t count)'
-            echo '{'
-            echo '    ssize_t n = strscpy(dst, src, count);'
-            echo '    if (n >= 0 && (size_t)n < count)'
-            echo '        memset(dst + n, 0, count - (size_t)n);'
-            echo '    return n;'
-            echo '}'
-            echo '#define strscpy_pad ksu_strscpy_pad'
-            echo '#endif'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)'
-            echo '#define copy_from_user_nofault(to, from, n) probe_kernel_read((to), (const void *)(from), (n))'
-            echo '#define copy_to_user_nofault(to, from, n) probe_kernel_write((to), (const void *)(from), (n))'
-            echo '#endif'
-            echo '#endif'
-          } > drivers/kernelsu/compat_49.h
-          sed -i 's|#include <linux/uaccess.h>|#include <linux/uaccess.h>\n#include "../compat_49.h"|' drivers/kernelsu/feature/sucompat.c
-          sed -i '1i #include "../compat_49.h"' drivers/kernelsu/hook/syscall_event_bridge.c
-          sed -i '1i #include "../compat_49.h"' drivers/kernelsu/infra/symbol_resolver.c
-          sed -i '1i #include "../compat_49.h"' drivers/kernelsu/policy/allowlist.c
-          sed -i 's/kernel_write(/ksu_kernel_write(/g' drivers/kernelsu/policy/allowlist.c
-          grep -n "compat_49" drivers/kernelsu/feature/sucompat.c
-          ls -l include/linux/pgtable.h
-          tail -n +1 drivers/kernelsu/kernel_compat.h | head -20
-
-      - name: 4.9 LSM hook 降级
-        run: |
-          cd kernel
-          F=drivers/kernelsu/hook/lsm_hook.c
-          {
-            echo '#include <linux/version.h>'
-            echo '#include <linux/errno.h>'
-            echo '#include "lsm_hook.h"'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)'
-            echo '/* 4.9 的 security_hook_list 是 list_head 布局，这里整体降级为 no-op */'
-            echo 'int ksu_lsm_hook(struct ksu_lsm_hook *hook) { (void)hook; return -ENOSYS; }'
-            echo 'void ksu_lsm_unhook(struct ksu_lsm_hook *hook) { (void)hook; }'
-            echo 'int ksu_register_lsm_hook(struct ksu_lsm_hook *hook) { (void)hook; return -ENOSYS; }'
-            echo 'void ksu_unregister_lsm_hook(struct ksu_lsm_hook *hook) { (void)hook; }'
-            echo 'void ksu_lsm_hook_init(void) { }'
-            echo 'void ksu_lsm_hook_exit(void) { }'
-            echo '#else'
-            cat "$F"
-            echo '#endif'
-          } > /tmp/lsm_hook_new.c
-          mv /tmp/lsm_hook_new.c "$F"
-          head -15 "$F"
-
-      - name: 4.9 patch_memory 兼容
-        run: |
-          cd kernel
-          {
-            echo '#ifndef __KSU_COMPAT_PATCH49_H'
-            echo '#define __KSU_COMPAT_PATCH49_H'
-            echo '#include <linux/version.h>'
-            echo '#include <asm/memory.h>'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 11, 0)'
-            echo '#define p4d_t pgd_t'
-            echo '#define p4d_offset(pgd, addr) (pgd)'
-            echo '#define p4d_none(p4d) pgd_none(p4d)'
-            echo '#define p4d_bad(p4d) pgd_bad(p4d)'
-            echo '#endif'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)'
-            echo '#define copy_to_kernel_nofault(dst, src, size) probe_kernel_write((dst), (const void *)(src), (size))'
-            echo '#endif'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 5, 0)'
-            echo '#define __pte_to_phys(pte) (pte_val(pte) & PHYS_MASK)'
-            echo '#endif'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)'
-            echo '#define __flush_icache_range flush_icache_range'
-            echo '#endif'
-            echo '#endif'
-          } > drivers/kernelsu/hook/arm64/compat_49_patch.h
-          sed -i '1i #include "compat_49_patch.h"' drivers/kernelsu/hook/arm64/patch_memory.c
-          head -8 drivers/kernelsu/hook/arm64/patch_memory.c
-
-      - name: 4.9 file_wrapper 降级
-        run: |
-          cd kernel
-          F=drivers/kernelsu/infra/file_wrapper.c
-          {
-            echo '#include <linux/version.h>'
-            echo '#include <linux/errno.h>'
-            echo '#include "file_wrapper.h"'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)'
-            echo '/* 4.9 的 file_operations 没有 iopoll/remap_file_range/fadvise 等成员，整体降级 */'
-            echo 'int ksu_install_file_wrapper(int fd) { (void)fd; return -EOPNOTSUPP; }'
-            echo 'void ksu_file_wrapper_init(void) { }'
-            echo '#else'
-            cat "$F"
-            echo '#endif'
-          } > /tmp/fw_new.c
-          mv /tmp/fw_new.c "$F"
-          head -10 "$F"
-
-      - name: 4.9 infra 兼容
-        run: |
-          cd kernel
-          {
-            echo '#ifndef __KSU_EPOLL_COMPAT_H'
-            echo '#define __KSU_EPOLL_COMPAT_H'
-            echo '#include <linux/version.h>'
-            echo '#include <uapi/linux/eventpoll.h>'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)'
-            echo 'typedef unsigned int __poll_t;'
-            echo '#endif'
-            echo '#endif'
-          } > drivers/kernelsu/infra/eventpoll_compat.h
-          sed -i '1i #include "eventpoll_compat.h"' drivers/kernelsu/infra/event_queue.h
-          head -6 drivers/kernelsu/infra/event_queue.h
-          F=drivers/kernelsu/infra/seccomp_cache.c
-          {
-            echo '#include <linux/version.h>'
-            echo '#include "seccomp_cache.h"'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)'
-            echo 'void ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr) { (void)filter; (void)nr; }'
-            echo 'void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr) { (void)filter; (void)nr; }'
-            echo '#else'
-            echo '#endif'
-          } > /tmp/sc_head.c
-          { cat /tmp/sc_head.c | head -6; [ -s "$F" ] && cat "$F"; echo '#endif'; } > /tmp/sc_new.c
-          mv /tmp/sc_new.c "$F"
-          head -8 "$F"
-          # 4.9 没有 uapi/linux/mount.h，补一个转发到 uapi/linux/fs.h
-          {
-            echo '#ifndef _UAPI_LINUX_MOUNT_H'
-            echo '#define _UAPI_LINUX_MOUNT_H'
-            echo '#include <uapi/linux/fs.h>'
-            echo '#endif'
-          } > include/uapi/linux/mount.h
-          ls -l include/uapi/linux/mount.h
-          ls -l include/uapi/linux/mount.h
-      - name: 4.9 pkg_observer 降级
-        run: |
-          cd kernel
-          F=drivers/kernelsu/manager/pkg_observer.c
-          {
-            echo '#include <linux/version.h>'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0)'
-            echo '/* 4.9 的 fsnotify 没有 handle_inode_event，包监控整体降级 */'
-            echo 'int ksu_observer_init(void) { return 0; }'
-            echo 'void ksu_observer_exit(void) { }'
-            echo '#else'
-            cat "$F"
-            echo '#endif'
-          } > /tmp/pk_new.c
-          mv /tmp/pk_new.c "$F"
-          head -9 "$F"
-
-      - name: 4.9 剩余适配（seccomp 字段 / cpu_spoof）
-        run: |
-          cd kernel
-          # filter_count 是 5.9+ 才有的字段
-          sed -i '/atomic_set(&current->seccomp.filter_count, 0);/i #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)' drivers/kernelsu/policy/app_profile.c
-          sed -i '/atomic_set(&current->seccomp.filter_count, 0);/a #endif' drivers/kernelsu/policy/app_profile.c
-          grep -n -B1 -A1 "filter_count" drivers/kernelsu/policy/app_profile.c | head
-          # cpu_spoof 依赖 vdso/datapage.h（4.18+），4.9 下降级
-          F=drivers/kernelsu/extension/cpu_spoof.c
-          {
-            echo '#include <linux/version.h>'
-            echo '#include <linux/errno.h>'
-            echo '#include <linux/types.h>'
-            echo '#include "cpu_spoof.h"'
-            echo '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)'
-            echo 'int ksu_extension_cpu_spoof_io(u32 id, void __user *raw) { (void)id; (void)raw; return -EOPNOTSUPP; }'
-            echo '#else'
-            cat "$F"
-            echo '#endif'
-          } > /tmp/cs_new.c
-          mv /tmp/cs_new.c "$F"
-          head -8 "$F"
-
-      - name: 4.9 统一 compat include
-        run: |
-          cd kernel
-          grep -q "ccflags-y += -I$(srctree)/drivers/kernelsu" drivers/kernelsu/Kbuild ||             echo "ccflags-y += -I$(srctree)/drivers/kernelsu" >> drivers/kernelsu/Kbuild
-          grep -rl "nofault\|kvmalloc" drivers/kernelsu --include="*.c" | while read f; do
-            grep -q "compat_49.h" "$f" || sed -i '1i #include "compat_49.h"' "$f"
-          done
-          grep -rl "compat_49.h" drivers/kernelsu --include="*.c" | head
-
-      - name: 4.9 selinux inode 适配
-        run: |
-          cd kernel
-          # 4.9 的 inode->i_security 直接就是 inode_security_struct 指针
-          sed -i 's/return selinux_inode(inode);/return (struct inode_security_struct *)inode->i_security;/' drivers/kernelsu/selinux/inode.c
-          grep -n "i_security" drivers/kernelsu/selinux/inode.c | head
+          python3 tools/patch_bakasu_hooks.py kernel
 
       - name: 写入 Kconfig 开关
         run: |
           cd kernel
           CFG=arch/arm64/configs/enchilada_defconfig
           printf '%s\n' \
-            'CONFIG_KPROBES=y' \
-            'CONFIG_EXT4_FS=y' \
             'CONFIG_KSU=y' \
+            'CONFIG_KSU_MANUAL_HOOK=y' \
             'CONFIG_KALLSYMS=y' \
             'CONFIG_KALLSYMS_ALL=y' >> "$CFG"
-          if [ "${{ inputs.enable_kpm }}" = "true" ]; then
-            echo 'CONFIG_KPM=y' >> "$CFG"
-          fi
-          tail -8 "$CFG"
+          tail -6 "$CFG"
 
       - name: 下载 AOSP clang r547379
         run: |
@@ -360,11 +78,11 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             LOCALVERSION=${{ inputs.localversion }}"
           make $MAKE_ARGS enchilada_defconfig
-          for s in KPROBES EXT4_FS KSU; do
+          for s in KSU KSU_MANUAL_HOOK KALLSYMS_ALL; do
             grep -q "^CONFIG_$s=y" out/.config || scripts/config --file out/.config -e "$s"
           done
           make $MAKE_ARGS olddefconfig
-          grep -E '^CONFIG_(KSU|KPM|KPROBES|EXT4_FS)=' out/.config || { echo "KSU 配置没生效"; exit 1; }
+          grep -E '^CONFIG_(KSU|KSU_MANUAL_HOOK|KALLSYMS|KALLSYMS_ALL)=' out/.config || { echo "KSU 配置没生效"; exit 1; }
           make -j"$(nproc)" $MAKE_ARGS Image.gz
           ls -l out/arch/arm64/boot/Image.gz
 
@@ -374,17 +92,17 @@ jobs:
           cd ak3
           cp ../kernel/out/arch/arm64/boot/Image.gz .
           sed -i 's|^device.name1=.*|device.name1=enchilada|' anykernel.sh
-          sed -i 's|^kernel.string=.*|kernel.string=SukiSU for LineageOS 22.2 (enchilada)|' anykernel.sh
+          sed -i 's|^kernel.string=.*|kernel.string=BakaSU for LineageOS 22.2 (enchilada)|' anykernel.sh
           sed -i 's|^do.devicecheck=.*|do.devicecheck=1|' anykernel.sh
           sed -i 's|^do.modules=.*|do.modules=0|' anykernel.sh
-          zip -r9 ../sdm845-enchilada-LOS22.2-SukiSU.zip . -x '.git/*'
+          zip -r9 ../sdm845-enchilada-LOS22.2-BakaSU.zip . -x '.git/*'
           cd ..
-          ls -lh sdm845-enchilada-LOS22.2-SukiSU.zip
-          sha256sum sdm845-enchilada-LOS22.2-SukiSU.zip
+          ls -lh sdm845-enchilada-LOS22.2-BakaSU.zip
+          sha256sum sdm845-enchilada-LOS22.2-BakaSU.zip
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
           name: enchilada-kernel
-          path: sdm845-enchilada-LOS22.2-SukiSU.zip
+          path: sdm845-enchilada-LOS22.2-BakaSU.zip
           retention-days: 30
