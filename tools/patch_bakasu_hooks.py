@@ -219,15 +219,23 @@ rep(
 
 print("all hooks applied")
 
-# ---------- SUSFS 相关：read / vfs_fstat ----------
-rep(
-    "fs/read_write.c",
-    """SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
+# ---------- SUSFS / inline hooks ----------
+def _has(path, needle):
+    try:
+        return needle in open(os.path.join(ROOT, path), encoding="utf-8", errors="surrogateescape").read()
+    except FileNotFoundError:
+        return False
+
+
+if not _has("fs/read_write.c", "ksu_handle_sys_read"):
+    rep(
+        "fs/read_write.c",
+        """SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 {
 	struct fd f = fdget_pos(fd);
 	ssize_t ret = -EBADF;
 """,
-    """#ifdef CONFIG_KSU_MANUAL_HOOK
+        """#ifdef CONFIG_KSU_MANUAL_HOOK
 extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd,
 				char __user **buf_ptr, size_t *count_ptr);
 #endif
@@ -241,16 +249,17 @@ SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 	ksu_handle_sys_read(fd, &buf, &count);
 #endif
 """,
-)
+    )
 
-rep(
-    "fs/stat.c",
-    """#include <linux/pagemap.h>
+if not _has("fs/stat.c", "INODE_STATE_SUS_KSTAT"):
+    rep(
+        "fs/stat.c",
+        """#include <linux/pagemap.h>
 
 #include <asm/uaccess.h>
 #include <asm/unistd.h>
 """,
-    """#include <linux/pagemap.h>
+        """#include <linux/pagemap.h>
 #if defined(CONFIG_KSU_SUSFS_SUS_KSTAT) || defined(CONFIG_KSU_SUSFS_SUS_MOUNT)
 #include <linux/susfs_def.h>
 #endif
@@ -261,18 +270,14 @@ rep(
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 extern void susfs_sus_ino_for_generic_fillattr(unsigned long ino, struct kstat *stat);
 #endif
-#ifdef CONFIG_KSU_SUSFS
-extern void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr);
-#endif
 """,
-)
-
-rep(
-    "fs/stat.c",
-    """void generic_fillattr(struct inode *inode, struct kstat *stat)
+    )
+    rep(
+        "fs/stat.c",
+        """void generic_fillattr(struct inode *inode, struct kstat *stat)
 {
 	stat->dev = inode->i_sb->s_dev;""",
-    """void generic_fillattr(struct inode *inode, struct kstat *stat)
+        """void generic_fillattr(struct inode *inode, struct kstat *stat)
 {
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 	if (likely(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) &&
@@ -286,11 +291,12 @@ rep(
 	}
 #endif
 	stat->dev = inode->i_sb->s_dev;""",
-)
+    )
 
-rep(
-    "fs/stat.c",
-    """	if (f.file) {
+if not _has("fs/stat.c", "ksu_handle_vfs_fstat"):
+    rep(
+        "fs/stat.c",
+        """	if (f.file) {
 		error = vfs_getattr(&f.file->f_path, stat,
 				    request_mask, query_flags);
 		fdput(f);
@@ -298,7 +304,10 @@ rep(
 	return error;
 }
 EXPORT_SYMBOL(vfs_statx_fd);""",
-    """	if (f.file) {
+        """#ifdef CONFIG_KSU_SUSFS
+extern void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr);
+#endif
+	if (f.file) {
 		error = vfs_getattr(&f.file->f_path, stat,
 				    request_mask, query_flags);
 		fdput(f);
@@ -310,45 +319,42 @@ EXPORT_SYMBOL(vfs_statx_fd);""",
 	return error;
 }
 EXPORT_SYMBOL(vfs_statx_fd);""",
-)
+    )
 
-print("susfs hooks applied")
-
-
-# ---------- SUSFS inline：setresuid / input ----------
-rep(
-    "kernel/sys.c",
-    """SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)""",
-    """#ifdef CONFIG_KSU_MANUAL_HOOK
+if not _has("kernel/sys.c", "ksu_handle_setresuid"):
+    rep(
+        "kernel/sys.c",
+        """SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)""",
+        """#ifdef CONFIG_KSU_MANUAL_HOOK
 extern int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid);
 #endif
 
 SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)""",
-)
-
-rep(
-    "kernel/sys.c",
-    """	int retval;
+    )
+    rep(
+        "kernel/sys.c",
+        """	int retval;
 	kuid_t kruid, keuid, ksuid;
 
 	kruid = make_kuid(ns, ruid);""",
-    """	int retval;
+        """	int retval;
 	kuid_t kruid, keuid, ksuid;
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
 	(void)ksu_handle_setresuid(ruid, euid, suid);
 #endif
 	kruid = make_kuid(ns, ruid);""",
-)
+    )
 
-rep(
-    "drivers/input/input.c",
-    """void input_event(struct input_dev *dev,
+if not _has("drivers/input/input.c", "ksu_handle_input_handle_event"):
+    rep(
+        "drivers/input/input.c",
+        """void input_event(struct input_dev *dev,
 		 unsigned int type, unsigned int code, int value)
 {
 	unsigned long flags;
 """,
-    """#ifdef CONFIG_KSU_MANUAL_HOOK
+        """#ifdef CONFIG_KSU_MANUAL_HOOK
 extern __attribute__((cold)) int ksu_handle_input_handle_event(
 			unsigned int *type, unsigned int *code, int *value);
 #endif
@@ -362,6 +368,6 @@ void input_event(struct input_dev *dev,
 	ksu_handle_input_handle_event(&type, &code, &value);
 #endif
 """,
-)
+    )
 
-print("inline hooks applied")
+print("susfs/inline hooks applied")
