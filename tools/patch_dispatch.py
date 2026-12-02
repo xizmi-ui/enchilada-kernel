@@ -100,7 +100,7 @@ else:
 print("dispatch compat done")
 
 # ---------- 把 KSU_SUSFS 从 choice 里移出来，允许和 MANUAL_HOOK 共存 ----------
-kc = os.path.join(ROOT, "../KernelSU/kernel/Kconfig")
+kc = os.path.join(ROOT, "KernelSU/kernel/Kconfig")
 kc = os.path.normpath(kc)
 with open(kc, encoding="utf-8") as f:
     kt = f.read()
