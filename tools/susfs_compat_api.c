@@ -28,20 +28,24 @@ static int __init susfs_extra_works_init(void)
 }
 late_initcall(susfs_extra_works_init);
 
-/* 标记当前进程“不是 su 进程”，旧版无此状态，用 task 标志位占位 */
+/*
+ * BIT0 表示“当前是 su 进程”。
+ * 默认 0 → 非 su，等价于“no_su = true”，这样内核线程（如 init）
+ * 在 faccessat/execve 等 hook 里会走早期返回，不会拿内核指针当用户指针用。
+ */
 void susfs_set_current_proc_no_su(void)
-{
-	set_bit(0, (unsigned long *)&current->susfs_task_state);
-}
-
-void susfs_clear_current_proc_no_su(void)
 {
 	clear_bit(0, (unsigned long *)&current->susfs_task_state);
 }
 
+void susfs_clear_current_proc_no_su(void)
+{
+	set_bit(0, (unsigned long *)&current->susfs_task_state);
+}
+
 bool susfs_is_current_proc_no_su(void)
 {
-	return test_bit(0, (unsigned long *)&current->susfs_task_state);
+	return !test_bit(0, (unsigned long *)&current->susfs_task_state);
 }
 
 void susfs_set_current_proc_umounted(void)
