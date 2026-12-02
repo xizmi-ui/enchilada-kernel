@@ -36,6 +36,26 @@ jobs:
           ls -l drivers/kernelsu
           grep -n "kernelsu" drivers/Makefile drivers/Kconfig
 
+      - name: 集成 SUSFS（kernel-4.9 补丁）
+        run: |
+          cd kernel
+          BASE="https://gitlab.com/simonpunk/susfs4ksu/-/raw/kernel-4.9/kernel_patches"
+          curl -fsSL "$BASE/fs/susfs.c" -o fs/susfs.c
+          curl -fsSL "$BASE/fs/sus_su.c" -o fs/sus_su.c
+          curl -fsSL "$BASE/include/linux/susfs.h" -o include/linux/susfs.h
+          curl -fsSL "$BASE/include/linux/susfs_def.h" -o include/linux/susfs_def.h
+          curl -fsSL "$BASE/include/linux/sus_su.h" -o include/linux/sus_su.h
+          curl -fsSL "$BASE/50_add_susfs_in_kernel-4.9.patch" -o /tmp/susfs.patch
+          echo "=== 应用补丁 ==="
+          patch -p1 --forward --fuzz=5 --no-backup-if-mismatch < /tmp/susfs.patch || true
+          echo "=== 失败块 ==="
+          find . -name "*.rej" -not -path "./out/*" | tee /tmp/rejects.txt
+          echo "reject_count=$(wc -l < /tmp/rejects.txt)"
+          for f in $(cat /tmp/rejects.txt); do echo "--- $f ---"; head -40 "$f"; done
+          # 放宽 BakaSU 对 THREAD_INFO_IN_TASK 的硬依赖（4.9 上 SUSFS 字段在 task_struct 里）
+          sed -i 's/depends on THREAD_INFO_IN_TASK && 64BIT/depends on 64BIT/' drivers/kernelsu/Kconfig
+          grep -n -A3 "config KSU_SUSFS" drivers/kernelsu/Kconfig | head
+
       - name: 打手动 hook 补丁
         run: |
           python3 tools/patch_bakasu_hooks.py kernel
@@ -50,13 +70,23 @@ jobs:
         run: |
           cd kernel
           CFG=arch/arm64/configs/enchilada_defconfig
-          printf '%s\n' \
-            'CONFIG_KSU=y' \
-            'CONFIG_KSU_MANUAL_HOOK=y' \
-            'CONFIG_KALLSYMS=y' \
-            'CONFIG_KALLSYMS_ALL=y' >> "$CFG"
-          echo "CONFIG_LOCALVERSION=\"${{ inputs.localversion }}\"" >> "$CFG"
-          echo '# CONFIG_LOCALVERSION_AUTO is not set' >> "$CFG"
+          setcfg() { echo "$1" >> "$CFG"; }
+          setcfg CONFIG_KSU=y
+          setcfg CONFIG_KSU_MANUAL_HOOK=y
+          setcfg CONFIG_KALLSYMS=y
+          setcfg CONFIG_KALLSYMS_ALL=y
+          setcfg CONFIG_KSU_SUSFS=y
+          setcfg CONFIG_KSU_SUSFS_SUS_PATH=y
+          setcfg CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          setcfg CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          setcfg CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          setcfg CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          setcfg CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          setcfg CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          setcfg CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          setcfg CONFIG_KSU_SUSFS_SUS_MAP=y
+          setcfg "CONFIG_LOCALVERSION=\"${{ inputs.localversion }}\""
+          setcfg "# CONFIG_LOCALVERSION_AUTO is not set"
           tail -8 "$CFG"
 
       - name: 下载 AOSP clang r547379
@@ -91,7 +121,7 @@ jobs:
             grep -q "^CONFIG_$s=y" out/.config || scripts/config --file out/.config -e "$s"
           done
           make $MAKE_ARGS olddefconfig
-          grep -E '^CONFIG_(KSU|KSU_MANUAL_HOOK|KALLSYMS|KALLSYMS_ALL)=' out/.config || { echo "KSU 配置没生效"; exit 1; }
+          grep -E '^CONFIG_(KSU|KSU_MANUAL_HOOK|KALLSYMS|KALLSYMS_ALL|KSU_SUSFS)=' out/.config || { echo "KSU 配置没生效"; exit 1; }
           make -j"$(nproc)" $MAKE_ARGS Image.gz
           ls -l out/arch/arm64/boot/Image.gz
           RELEASE=$(cat out/include/config/kernel.release)
