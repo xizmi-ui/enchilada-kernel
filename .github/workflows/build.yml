@@ -47,6 +47,8 @@ jobs:
           curl -fsSL "$BASE/include/linux/sus_su.h" -o include/linux/sus_su.h
           curl -fsSL "$BASE/50_add_susfs_in_kernel-4.9.patch" -o /tmp/susfs.patch
           patch -p1 --forward --fuzz=5 --no-backup-if-mismatch < /tmp/susfs.patch || true
+          cp "$GITHUB_WORKSPACE/tools/susfs_compat_api.c" fs/susfs_compat_api.c
+          echo "compat api copied: $(ls -l fs/susfs_compat_api.c | awk '{print $5}') bytes"
           echo "=== 失败块 ==="
           find . -name '*.rej' -not -path './out/*' | tee /tmp/rejects.txt
           echo "reject_count=$(wc -l < /tmp/rejects.txt)"
