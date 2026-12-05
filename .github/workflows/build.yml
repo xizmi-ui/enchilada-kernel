@@ -87,6 +87,9 @@ jobs:
           setcfg "# CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK is not set"
           setcfg "# CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set"
           setcfg "# CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK is not set"
+          # 测试自动化：panic 后自动重启，而不是进 CrashDump 等人按键
+          setcfg "# CONFIG_QCOM_DLOAD_MODE is not set"
+          setcfg "# CONFIG_QCOM_FORCE_WDOG_BITE_ON_PANIC is not set"
           tail -8 "$CFG"
 
       - name: 下载 AOSP clang r547379
