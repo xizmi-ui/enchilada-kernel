@@ -29,39 +29,16 @@ static int __init susfs_extra_works_init(void)
 late_initcall(susfs_extra_works_init);
 
 /*
- * BIT0 表示“当前是 su 进程”。
- * 默认 0 → 非 su，等价于“no_su = true”，这样内核线程（如 init）
- * 在 faccessat/execve 等 hook 里会走早期返回，不会拿内核指针当用户指针用。
+ * 旧版 SUSFS 没有 per-task no_su 状态。
+ * 恒返回 false（= 非 unprivileged），否则会阻断 KSU 的 execve 处理链
+ * （init second_stage 时 apply_kernelsu_rules 就不会执行）。
  */
-void susfs_set_current_proc_no_su(void)
-{
-	clear_bit(0, (unsigned long *)&current->susfs_task_state);
-}
+void susfs_set_current_proc_no_su(void) {}
+void susfs_clear_current_proc_no_su(void) {}
+bool susfs_is_current_proc_no_su(void) { return false; }
+void susfs_set_current_proc_umounted_for_zygote_next(void) {}
 
-void susfs_clear_current_proc_no_su(void)
-{
-	set_bit(0, (unsigned long *)&current->susfs_task_state);
-}
-
-bool susfs_is_current_proc_no_su(void)
-{
-	return !test_bit(0, (unsigned long *)&current->susfs_task_state);
-}
-
-void susfs_set_current_proc_umounted(void)
-{
-	set_bit(1, (unsigned long *)&current->susfs_task_state);
-}
-
-void susfs_set_current_proc_umounted_for_zygote_next(void)
-{
-	set_bit(2, (unsigned long *)&current->susfs_task_state);
-}
-
-bool susfs_is_current_proc_umounted(void)
-{
-	return test_bit(1, (unsigned long *)&current->susfs_task_state);
-}
+bool susfs_is_current_proc_umounted(void) { return false; }
 
 /* 新版才有的辅助接口：旧版没有对应数据，做空实现 */
 void susfs_parse_priority_app_strings(void) {}
