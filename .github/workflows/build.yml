@@ -124,7 +124,8 @@ jobs:
             grep -q "^CONFIG_$s=y" out/.config || scripts/config --file out/.config -e "$s"
           done
           make $MAKE_ARGS olddefconfig
-          grep -E '^CONFIG_(KSU|KSU_MANUAL_HOOK|KALLSYMS|KALLSYMS_ALL|KSU_SUSFS)=' out/.config || { echo "KSU 配置没生效"; exit 1; }
+          grep -E '^CONFIG_(KSU|KSU_MANUAL_HOOK|KALLSYMS|KALLSYMS_ALL|KSU_SUSFS)=' out/.config
+grep -E '^(CONFIG_(QCOM_DLOAD_MODE|QCOM_FORCE_WDOG_BITE_ON_PANIC|PANIC_TIMEOUT|PSTORE|PSTORE_RAM)=|# CONFIG_(QCOM_DLOAD_MODE|QCOM_FORCE_WDOG_BITE_ON_PANIC) is not set)' out/.config || { echo "KSU 配置没生效"; exit 1; }
           make -j"$(nproc)" $MAKE_ARGS Image.gz
           ls -l out/arch/arm64/boot/Image.gz
           RELEASE=$(cat out/include/config/kernel.release)
