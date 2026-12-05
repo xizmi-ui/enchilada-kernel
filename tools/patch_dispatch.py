@@ -132,3 +132,25 @@ else:
 
 print("kconfig patched")
 
+NL = chr(10)
+# ---------- 4.9 ABI 修正：SUSFS 分支的新 struct filename ABI 不可用 ----------
+sc = os.path.join(ROOT, "KernelSU/kernel/feature/sucompat.c")
+with open(sc, encoding="utf-8") as f:
+    src = f.read()
+
+pairs = [
+    ("#ifdef CONFIG_KSU_SUSFS" + NL + "int ksu_handle_faccessat(",
+     "#if 0 /* 4.9: legacy user-pointer ABI */" + NL + "int ksu_handle_faccessat("),
+    ("#ifdef CONFIG_KSU_SUSFS" + NL + "int ksu_handle_stat(",
+     "#if 0 /* 4.9: legacy user-pointer ABI */" + NL + "int ksu_handle_stat("),
+]
+for old, new in pairs:
+    if old in src:
+        src = src.replace(old, new, 1)
+        print("[OK] sucompat ABI fixed:", old.split(NL)[1][:40])
+    else:
+        print("[SKIP] pattern not found:", old.split(NL)[1][:40])
+
+with open(sc, "w", encoding="utf-8") as f:
+    f.write(src)
+print("sucompat patched")
