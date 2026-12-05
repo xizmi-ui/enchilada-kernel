@@ -73,7 +73,7 @@ jobs:
           setcfg CONFIG_KALLSYMS_ALL=y
           setcfg CONFIG_KSU_SUSFS=y
           setcfg CONFIG_KSU_DEBUG=y
-          setcfg CONFIG_KSU_SUSFS_SUS_PATH=y
+          # setcfg CONFIG_KSU_SUSFS_SUS_PATH=y
           # setcfg CONFIG_KSU_SUSFS_SUS_MOUNT=y
           # setcfg CONFIG_KSU_SUSFS_SUS_KSTAT=y
           # setcfg CONFIG_KSU_SUSFS_SPOOF_UNAME=y
