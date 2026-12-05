@@ -153,4 +153,17 @@ for old, new in pairs:
 
 with open(sc, "w", encoding="utf-8") as f:
     f.write(src)
+
+# 头文件里的原型也要一起改，否则 conflicting types
+sh = os.path.join(ROOT, "KernelSU/kernel/feature/sucompat.h")
+with open(sh, encoding="utf-8") as f:
+    hdr = f.read()
+if "#ifdef CONFIG_KSU_SUSFS" + NL + "int ksu_handle_faccessat(" in hdr:
+    hdr = hdr.replace("#ifdef CONFIG_KSU_SUSFS" + NL + "int ksu_handle_faccessat(",
+                      "#if 0 /* 4.9: legacy user-pointer ABI */" + NL + "int ksu_handle_faccessat(", 1)
+    with open(sh, "w", encoding="utf-8") as f:
+        f.write(hdr)
+    print("[OK] sucompat.h prototypes switched to legacy ABI")
+else:
+    print("[SKIP] sucompat.h pattern not found")
 print("sucompat patched")
