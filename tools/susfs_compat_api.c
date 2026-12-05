@@ -36,6 +36,7 @@ late_initcall(susfs_extra_works_init);
 void susfs_set_current_proc_no_su(void) {}
 void susfs_clear_current_proc_no_su(void) {}
 bool susfs_is_current_proc_no_su(void) { return false; }
+void susfs_set_current_proc_umounted(void) {}
 void susfs_set_current_proc_umounted_for_zygote_next(void) {}
 
 bool susfs_is_current_proc_umounted(void) { return false; }
