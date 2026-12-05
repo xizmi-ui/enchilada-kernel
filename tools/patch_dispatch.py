@@ -167,3 +167,18 @@ if "#ifdef CONFIG_KSU_SUSFS" + NL + "int ksu_handle_faccessat(" in hdr:
 else:
     print("[SKIP] sucompat.h pattern not found")
 print("sucompat patched")
+
+# ---------- 调试：记录 reboot-magic 调用 ----------
+sc2 = os.path.join(ROOT, "KernelSU/kernel/supercall/supercall.c")
+with open(sc2, encoding="utf-8") as f:
+    scs = f.read()
+sig = "int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg)"
+if "KSUDBG reboot" not in scs and sig in scs:
+    dbg = chr(9) + 'pr_info("KSUDBG reboot magic1=0x%x magic2=0x%x cmd=0x%x uid=%d pid=%d\n",' + NL
+    dbg += chr(9) + chr(9) + "magic1, magic2, cmd, ksu_get_uid_t(current_uid()), current->pid);" + NL
+    scs = scs.replace(sig + NL + "{", sig + NL + "{" + NL + dbg, 1)
+    with open(sc2, "w", encoding="utf-8") as f:
+        f.write(scs)
+    print("[OK] reboot-magic debug print added")
+else:
+    print("[SKIP] debug print already present or signature not found")
